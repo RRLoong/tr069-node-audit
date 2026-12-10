@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "profileId": "EVO1111XP",
+  "platform": "openwrt",
+  "matchModels": ["EVO1111XP", "EVO1111*"],
+  "description": "EVO1111XP 光猫固件（OpenWrt + BusyBox 1.33 + tr06cwmpd + 多 WAN UCI）已实测验证的只读取证配置",
+  "commands": {
+    "uciNetwork": "uci show network",
+    "ubusInterface": "ubus call network.interface dump",
+    "cwmpLog": "logread | tail -n 300",
+    "release": "cat /etc/openwrt_release 2>/dev/null || uname -a",
+    "uptime": "uptime",
+    "processList": "ps w"
+  },
+  "procRegex": "(tr06cwmpd|cwmpd|tr069)",
+  "logRegex": "(TR06CWMP|tr06cwmp|cwmp|tr069|9002|9005|fault|getparametervalues)"
+}

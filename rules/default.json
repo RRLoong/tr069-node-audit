@@ -1,0 +1,325 @@
+{
+  "schemaVersion": 1,
+  "description": "TR-069 节点巡检通用默认规则库（仅含归类/备注/修复建议，绝不包含未经确认的默认豁免）",
+  "rules": [
+    {
+      "id": "noresp-management-server",
+      "priority": 100,
+      "match": {
+        "category": "noresp",
+        "pathGlob": "Device.ManagementServer.*"
+      },
+      "action": {
+        "severity": "高",
+        "note": "TR-181 管理节点读取超时，会影响 ACS 对设备连接状态及会话管理参数的采集。",
+        "solution": "排查 CWMP 代理中 ManagementServer 节点的 Getter 阻塞或死锁问题，确保直接返回内存缓存值。"
+      }
+    },
+    {
+      "id": "noresp-vendor-or-debug",
+      "priority": 90,
+      "match": {
+        "category": "noresp",
+        "isVendor": true
+      },
+      "action": {
+        "severity": "低",
+        "note": "测试或私有扩展节点读取超时，不影响现网标准业务功能，但会导致父节点批量查询超时失败。\n\n风险较低",
+        "solution": "正式版本建议从节点树中移除调试测试节点；若需保留，请在 Getter 中补充非阻塞默认返回值。"
+      }
+    },
+    {
+      "id": "noresp-host-layer1",
+      "priority": 80,
+      "match": {
+        "category": "noresp",
+        "pathGlob": "*.Layer1Interface"
+      },
+      "action": {
+        "note": "主机（Host）实例的单个物理层接口字段读取超时，会导致整条 Host 实例或父节点批量查询超时。",
+        "solution": "优化 Hosts 模块查询下层物理接口的 IPC 逻辑，超时或未匹配时快速兜底返回空字符串。"
+      }
+    },
+    {
+      "id": "noresp-object-expand",
+      "priority": 70,
+      "match": {
+        "category": "noresp",
+        "pathGlob": "*."
+      },
+      "action": {
+        "severity": "高",
+        "note": "GetParameterNames 展开子节点失败或超时，导致该对象子树下所有参数无法被遍历。",
+        "solution": "排查该对象实例枚举回调（Refresh/GetNext）是否存在底层 IPC 阻塞或死循环。"
+      }
+    },
+    {
+      "id": "noresp-default",
+      "priority": 10,
+      "match": {
+        "category": "noresp"
+      },
+      "action": {
+        "note": "单节点 GetParameterValues 读取超时，会导致包含该节点的父对象批量查询失败。",
+        "solution": "排查该节点 Getter 函数中的同步阻塞调用，改为读取缓存或设置短超时兜底。"
+      }
+    },
+    {
+      "id": "fault-9002-ppp-enable-bridge-verified",
+      "priority": 120,
+      "match": {
+        "category": "fault",
+        "faultCode": "9002",
+        "objGlob": "Device.PPP.Interface.*",
+        "paramNamesExact": ["Enable"],
+        "context": {
+          "wanMode": "bridge"
+        }
+      },
+      "action": {
+        "note": "已核验设备当前处于桥接模式：PPPoE 拨号由下挂路由器或终端发起，设备仅做二层转发，自身不运行 PPP 拨号进程。\n\n因此，{obj_key}.Enable 读取报错不会影响当前桥接模式下的网络连通性、吞吐量或稳定性，仅会导致父节点批量查询失败。\n\n风险较低",
+        "solution": "方式 A（推荐，最简单稳妥）：既然 {obj_key}. 实例常驻存在，当底层 WAN 为桥接模式或未配置 PPP 时，Enable 的 Getter 函数兜底返回默认值 false（0），而不是返回内部错误（9002）。\n\n方式 B（动态实例）：桥接模式下不生成 {obj_key}. 实例（Device.PPP.InterfaceNumberOfEntries = 0），仅在创建了 PPPoE WAN 或 ACS 调用 AddObject 时才暴露该实例。"
+      }
+    },
+    {
+      "id": "fault-9002-ppp-enable-pppoe-verified",
+      "priority": 120,
+      "match": {
+        "category": "fault",
+        "faultCode": "9002",
+        "objGlob": "Device.PPP.Interface.*",
+        "paramNamesExact": ["Enable"],
+        "context": {
+          "wanMode": "pppoe"
+        }
+      },
+      "action": {
+        "severity": "高",
+        "note": "已核验设备当前处于 PPPoE 路由模式：PPP 拨号接口正在使用，但 {obj_key}.Enable 读取返回 9002（Internal error），属于核心拨号管理节点异常，会直接影响 ACS 监控与下发 PPP 配置。",
+        "solution": "重点排查 CWMP 代理对 PPP 实例（UCI network.wan / ubus ppp）的绑定与 Getter 实现，结合文末设备侧 CWMP 日志定位 9002 报错点并修复。"
+      }
+    },
+    {
+      "id": "fault-9002-ppp-enable-generic",
+      "priority": 100,
+      "match": {
+        "category": "fault",
+        "faultCode": "9002",
+        "objGlob": "Device.PPP.Interface.*",
+        "paramNamesExact": ["Enable"]
+      },
+      "action": {
+        "note": "常见于桥接模式或未启用 PPPoE 拨号场景（建议核验设备实际 WAN 模式）：若底层未运行 PPP 进程，{obj_key}.Enable 报错不影响当前二层/路由转发，仅会导致父节点批量查询失败；若设备实际运行在 PPPoE 路由模式，则需重点排查 PPP 节点绑定异常。",
+        "solution": "方式 A（推荐，最简单稳妥）：当底层 WAN 为桥接模式或未配置 PPP 时，{obj_key}.Enable 的 Getter 函数兜底返回默认值 false（0），而不是返回内部错误（9002）。\n\n方式 B（动态实例）：非 PPPoE 模式下不生成 {obj_key}. 实例（Device.PPP.InterfaceNumberOfEntries = 0），仅在创建 PPPoE WAN 或 AddObject 时暴露。"
+      }
+    },
+    {
+      "id": "fault-9002-ppp-other",
+      "priority": 90,
+      "match": {
+        "category": "fault",
+        "faultCode": "9002",
+        "objGlob": "Device.PPP.Interface.*"
+      },
+      "action": {
+        "note": "当 WAN 处于桥接或非 PPPoE 模式时，{obj_key}（{joined}）读取返回 9002 内部错误，不影响当前转发业务，但会导致父节点批量查询失败（若为 PPPoE 路由模式需排查 PPP 模块）。",
+        "solution": "方式 A（推荐）：当底层未运行 PPP 进程时，{obj_key}. 下各参数的 Getter 兜底返回协议默认值（如 false、0 或空串），避免返回 9002。\n\n方式 B（动态实例）：非 PPPoE 模式下不暴露 {obj_key}. 实例。"
+      }
+    },
+    {
+      "id": "fault-9002-optical",
+      "priority": 80,
+      "match": {
+        "category": "fault",
+        "faultCode": "9002",
+        "objGlob": "*.Optical.*"
+      },
+      "action": {
+        "note": "光口（Optical）参数读取返回 9002 内部错误，不影响当前数据转发，但会导致 ACS 采集光模块状态或批量查询父节点失败。",
+        "solution": "检查光模块驱动接口返回值处理逻辑；当光模块某项指标暂不可用时，Getter 兜底返回默认值（如 0 或空串）而非内部错误（9002）。"
+      }
+    },
+    {
+      "id": "fault-9002-ip-dhcp",
+      "priority": 70,
+      "match": {
+        "category": "fault",
+        "faultCode": "9002",
+        "objRegex": "^Device\\.(IP|DHCP)"
+      },
+      "action": {
+        "note": "{obj_key} 核心网络对象参数（{joined}）返回 9002 内部错误，会导致 ACS 批量查询 WAN/LAN 网络状态时整包失败。",
+        "solution": "排查对应 Getter 函数绑定逻辑，当接口未激活或底层未配置相关字段时兜底返回标准默认值（boolean 返回 false，数值返回 0，字符串返回空串），避免向上抛出 9002。"
+      }
+    },
+    {
+      "id": "fault-9002-default",
+      "priority": 20,
+      "match": {
+        "category": "fault",
+        "faultCode": "9002"
+      },
+      "action": {
+        "note": "{obj_key} 下参数（{joined}）读取返回 CWMP 9002（Internal error），会导致针对该对象或父节点的批量查询整包失败。",
+        "solution": "方式 A（推荐）：在 {obj_key} 对应参数的 Getter 中增加空值/未就绪兜底，返回协议规定的合法默认值而非错误码。\n\n方式 B：若当前业务模式下无需该实例，则不在节点树中暴露 {obj_key}. 实例。"
+      }
+    },
+    {
+      "id": "fault-9005-process",
+      "priority": 80,
+      "match": {
+        "category": "fault",
+        "objGlob": "*.ProcessStatus.Process.*"
+      },
+      "action": {
+        "note": "进程实例属于动态变化对象，GetParameterNames 枚举后对应的短生命周期进程已退出，读取参数时返回 9005（参数名无效）。\n\n不影响实际业务，风险较低",
+        "solution": "在同一次 CWMP 会话或短时间窗口内缓存进程表快照，或对已退出的进程实例兜底返回默认空状态而非 9005。"
+      }
+    },
+    {
+      "id": "fault-9005-hosts",
+      "priority": 70,
+      "match": {
+        "category": "fault",
+        "objGlob": "Device.Hosts.Host.*"
+      },
+      "action": {
+        "note": "下挂主机实例 {obj_key} 在节点树中存在，但读取参数（{joined}）时返回 9005，会导致 ACS 采集终端列表失败。",
+        "solution": "同步 Hosts 实例枚举（GetParameterNames）与参数读取（GetParameterValues）的数据源，确保已枚举实例下的所有参数均可正常读取。"
+      }
+    },
+    {
+      "id": "fault-default",
+      "priority": 10,
+      "match": {
+        "category": "fault"
+      },
+      "action": {
+        "note": "{obj_key} 下参数（{joined}）在节点树中被枚举出来，但读取时返回 9005（Invalid parameter name），会导致父节点批量读取失败。",
+        "solution": "检查数据模型注册表与 Getter 分发逻辑，确保所有通过 GetParameterNames 暴露的叶子节点均实现了有效 Getter；若不支持该参数则从节点树中移除。"
+      }
+    },
+    {
+      "id": "violation-datetime-current",
+      "priority": 100,
+      "match": {
+        "category": "violation",
+        "bucket": "datetime",
+        "pathGlob": "Device.Time.CurrentLocalTime"
+      },
+      "action": {
+        "note": "设备当前本地时间返回空串，不符合 TR-181 dateTime 类型规范，会影响 ACS 校验设备时钟状态。",
+        "solution": "当 NTP 未同步或时间未知时，Getter 兜底返回标准未知时间 0001-01-01T00:00:00Z；若系统时钟有效则按 ISO 8601 格式返回当前时间。"
+      }
+    },
+    {
+      "id": "violation-datetime-default",
+      "priority": 50,
+      "match": {
+        "category": "violation",
+        "bucket": "datetime"
+      },
+      "action": {
+        "note": "当对应功能未启用或事件尚未发生时返回了空串，不符合 TR-181 dateTime 类型规范，仅在强类型校验 ACS 上可能触发解析告警。\n\n不影响当前业务功能，风险较低",
+        "solution": "修改对应 dateTime 节点的 Getter 兜底逻辑：当时间戳为 0 或未初始化时，统一返回标准未知时间 0001-01-01T00:00:00Z。"
+      }
+    },
+    {
+      "id": "violation-order-no-instance",
+      "priority": 100,
+      "match": {
+        "category": "violation",
+        "bucket": "order",
+        "hasInstance": false
+      },
+      "action": {
+        "note": "路径缺少实例号（.{i}.）且返回空串，既不符合 TR-181 多实例表规范，也不符合 unsignedInt(1:) 类型要求。",
+        "solution": "修正数据模型定义，将该表按多实例对象挂载（如 Device.Bridging.Filter.{i}.Order）；无实例时不暴露叶子节点，有实例时返回 >= 1 的正整数。"
+      }
+    },
+    {
+      "id": "violation-order-default",
+      "priority": 50,
+      "match": {
+        "category": "violation",
+        "bucket": "order"
+      },
+      "action": {
+        "note": "优先级序号（Order）返回空串，不符合 TR-181 unsignedInt(1:) 类型要求，强类型 ACS 解析时会报类型错误。\n\n风险较低",
+        "solution": "在实例初始化或 Getter 读取时，为 Order 兜底返回大于等于 1 的正整数（如按实例号返回 1、2、3...）。"
+      }
+    },
+    {
+      "id": "violation-shaping",
+      "priority": 50,
+      "match": {
+        "category": "violation",
+        "bucket": "shaping"
+      },
+      "action": {
+        "note": "QoS 限速参数（ShapingRate）在未启用整形时返回空串，不符合 TR-181 int(-1:) 类型规范。\n\n不影响未限速状态下的转发业务，风险较低",
+        "solution": "当未配置限速或未启用整形时，Getter 兜底返回标准默认值 -1（表示不整形）。"
+      }
+    },
+    {
+      "id": "violation-fixed",
+      "priority": 50,
+      "match": {
+        "category": "violation",
+        "bucket": "fixed"
+      },
+      "action": {
+        "note": "桥接端口 802.1Q 优先级映射参数返回空串，不符合 TR-181 定长列表规范。\n\n风险较低",
+        "solution": "Getter 兜底返回符合 IEEE 802.1Q 标准的默认定长列表（{legal}，如 8 项 0~7 映射默认返回 \"0,1,2,3,4,5,6,7\"）。"
+      }
+    },
+    {
+      "id": "violation-limit",
+      "priority": 50,
+      "match": {
+        "category": "violation",
+        "bucket": "limit"
+      },
+      "action": {
+        "note": "速率或流量阈值参数在未使用时返回空串，不符合 TR-181 数值类型规范。\n\n不影响当前业务，风险较低",
+        "solution": "当对应限速或流量阈值未启用时，Getter 兜底返回默认值（{legal}），避免返回空字符串。"
+      }
+    },
+    {
+      "id": "violation-counter-l2",
+      "priority": 80,
+      "match": {
+        "category": "violation",
+        "bucket": "counter",
+        "objRegex": "^Device\\.(Ethernet|Bridging)\\."
+      },
+      "action": {
+        "note": "以太网/桥接二层接口的统计计数器返回空串，不符合 TR-181 unsignedLong 类型要求，会影响 ACS 采集端口流量统计。",
+        "solution": "若底层接口已激活则绑定真实网口/桥接计数；若某项细分计数（如单播/组播/广播包）驱动未单独统计或接口未使用，Getter 统一兜底返回 0。"
+      }
+    },
+    {
+      "id": "violation-counter-default",
+      "priority": 50,
+      "match": {
+        "category": "violation",
+        "bucket": "counter"
+      },
+      "action": {
+        "note": "隧道或外设接口（GRE/IPsec/USB）未启用时，其 Stats 统计计数器返回空串，不符合 TR-181 unsignedLong 类型要求。\n\n不影响当前主业务，风险较低",
+        "solution": "统一 Stats 统计对象的 Getter 兜底逻辑：当隧道/外设接口未建立或底层无统计数据时，所有 unsignedLong 计数器默认返回 0 而非空字符串。"
+      }
+    },
+    {
+      "id": "violation-default",
+      "priority": 10,
+      "match": {
+        "category": "violation"
+      },
+      "action": {
+        "note": "参数返回空串，不符合 TR-181 类型规范。",
+        "solution": "Getter 在未配置或无数据时兜底返回合法默认值（{legal}）。"
+      }
+    }
+  ]
+}

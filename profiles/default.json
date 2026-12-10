@@ -1,0 +1,16 @@
+{
+  "schemaVersion": 1,
+  "profileId": "default-openwrt",
+  "platform": "openwrt",
+  "description": "通用 OpenWrt 只读设备侧取证默认命令模板",
+  "commands": {
+    "uciNetwork": "uci show network",
+    "ubusInterface": "ubus call network.interface dump",
+    "cwmpLog": "logread | tail -n 300",
+    "release": "cat /etc/openwrt_release 2>/dev/null || uname -a",
+    "uptime": "uptime",
+    "processList": "ps w 2>/dev/null || ps"
+  },
+  "procRegex": "(tr06cwmpd|cwmpd|easycwmp|icwmp|tr069|tr-069|cwmp)",
+  "logRegex": "(tr06cwmp|cwmp|tr069|tr-069|easycwmp|icwmp|cwmpd|9002|9005|fault|getparametervalues)"
+}
